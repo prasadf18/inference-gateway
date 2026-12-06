@@ -1,0 +1,56 @@
+{
+  "uid": "inference-gateway",
+  "title": "Inference Gateway",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Requests / sec by status",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum by (status) (rate(gateway_requests_total[30s]))", "legendFormat": "{{status}}" }]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Latency p50 / p95 / p99 (s)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum by (le) (rate(gateway_request_duration_seconds_bucket[30s])))", "legendFormat": "p50" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(gateway_request_duration_seconds_bucket[30s])))", "legendFormat": "p95" },
+        { "expr": "histogram_quantile(0.99, sum by (le) (rate(gateway_request_duration_seconds_bucket[30s])))", "legendFormat": "p99" }
+      ]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "Queue wait p99 by plan (s)",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "histogram_quantile(0.99, sum by (le, plan) (rate(gateway_queue_wait_seconds_bucket[30s])))", "legendFormat": "{{plan}}" }]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "In-flight requests",
+      "gridPos": { "x": 12, "y": 8, "w": 6, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum(gateway_inflight_requests)", "legendFormat": "inflight" }]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Rate-limited / sec by plan",
+      "gridPos": { "x": 18, "y": 8, "w": 6, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum by (plan) (rate(gateway_rate_limited_total[30s]))", "legendFormat": "{{plan}}" }]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Upstream p95 by model version (s) - canary comparison",
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum by (le, model, version) (rate(gateway_upstream_duration_seconds_bucket[1m])))", "legendFormat": "{{model}} {{version}}" }]
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "Canary fallbacks / sec",
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum by (model) (rate(gateway_canary_fallback_total[30s]))", "legendFormat": "{{model}}" }]
+    }
+  ]
+}

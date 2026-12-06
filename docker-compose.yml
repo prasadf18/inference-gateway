@@ -1,0 +1,116 @@
+name: inference-gateway
+
+x-app-env: &app-env
+  REDIS_URL: redis://redis:6379/0
+  POSTGRES_DSN: postgresql://gateway:gateway@postgres:5432/gateway
+  CLICKHOUSE_HOST: clickhouse
+  CLICKHOUSE_USER: gateway
+  CLICKHOUSE_PASSWORD: gateway
+  CLICKHOUSE_DB: gateway
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: gateway
+      POSTGRES_DB: gateway
+    volumes:
+      - ./sql/postgres:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    ports: ["5433:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports: ["6380:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    environment:
+      CLICKHOUSE_DB: gateway
+      CLICKHOUSE_USER: gateway
+      CLICKHOUSE_PASSWORD: gateway
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - ./sql/clickhouse/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - chdata:/var/lib/clickhouse
+    ports: ["8124:8123"]
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping || exit 1"]
+      interval: 3s
+      retries: 30
+
+  mock-models:
+    build: .
+    command: ["uvicorn", "mockmodels.app:app", "--host", "0.0.0.0", "--port", "9000",
+              "--workers", "2", "--loop", "uvloop", "--no-access-log"]
+    ports: ["9100:9000"]  # exposed so the smoke test can inject chaos
+    environment:
+      LATENCY_SCALE: "1"
+      V2_ERROR_RATE: "0"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9000/healthz')"]
+      interval: 3s
+      retries: 20
+
+  gateway:
+    build: .
+    environment:
+      <<: *app-env
+      UPSTREAM_URL: http://mock-models:9000
+      WORKERS: "${GATEWAY_WORKERS:-2}"
+      GATE_LIMIT: "${GATE_LIMIT:-512}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    ports: ["8080:8000", "50051:50051"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      mock-models: { condition: service_healthy }
+
+  log-consumer:
+    build: .
+    command: ["python", "-m", "workers.log_consumer"]
+    environment: *app-env
+    depends_on:
+      redis: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+    depends_on: [gateway]
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports: ["16686:16686"]
+
+volumes:
+  pgdata:
+  chdata:

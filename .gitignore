@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+gateway/proto/inference_pb2.py
+gateway/proto/inference_pb2_grpc.py
+gateway/proto/inference_pb2.pyi
+loadtest/results/*.csv
+loadtest/results/*.html
+.env

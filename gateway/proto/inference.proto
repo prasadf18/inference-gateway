@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package inference;
+
+// Same capabilities as the HTTP API, exposed over gRPC.
+// Auth: send the API key as metadata `x-api-key` (or `authorization: Bearer ...`).
+service Inference {
+  // Unary call for any model: asr | llm | tts.
+  rpc Infer(InferRequest) returns (InferResponse);
+  // Server-streaming LLM tokens.
+  rpc StreamLLM(InferRequest) returns (stream Token);
+}
+
+message InferRequest {
+  string model = 1;         // "asr" | "llm" | "tts"
+  string payload_json = 2;  // same JSON body as the HTTP endpoint
+}
+
+message InferResponse {
+  string body_json = 1;
+  string version = 2;
+  string request_id = 3;
+}
+
+message Token {
+  string text = 1;
+  bool done = 2;
+  int32 output_tokens = 3;
+}
